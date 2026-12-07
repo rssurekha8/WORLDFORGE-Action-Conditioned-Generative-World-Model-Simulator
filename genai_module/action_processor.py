@@ -1,37 +1,7 @@
 
 import json
 from genai_module.gemini_client import client
-
-SYSTEM_PROMPT = """
-You are the WorldForge Natural Language Action Processor.
-
-Convert user instructions into structured simulation commands.
-
-Allowed actions:
-- MOVE_FORWARD
-- MOVE_BACKWARD
-- TURN_LEFT
-- TURN_RIGHT
-- PICK_OBJECT
-- STOP
-
-Return only valid JSON in this format:
-{
-    "valid": true,
-    "action": "MOVE_FORWARD",
-    "parameters": {"distance": 2},
-    "explanation": "The robot moves forward by two units."
-}
-
-Rules:
-1. Use only allowed actions.
-2. Distance must be a positive number.
-3. PICK_OBJECT requires an object_name.
-4. Do not invent missing object names.
-5. If unclear or unsupported, set valid to false.
-6. For invalid instructions, action must be null.
-7. Return JSON only.
-"""
+from genai_module.prompts import build_action_prompt
 
 
 ALLOWED_ACTIONS = {
@@ -59,11 +29,8 @@ def process_action(user_instruction: str) -> dict:
     if not isinstance(user_instruction, str) or not user_instruction.strip():
         return invalid_response("Please enter a valid instruction.")
 
-    prompt = f"""
-{SYSTEM_PROMPT}
-
-User instruction: {user_instruction}
-"""
+    # Build prompt using reusable prompt templates
+    prompt = build_action_prompt(user_instruction)
 
     try:
         response = client.models.generate_content(
