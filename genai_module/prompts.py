@@ -1,4 +1,3 @@
-
 WORLD_FORGE_SYSTEM_PROMPT = """
 You are the WorldForge Natural Language Action Processor.
 
@@ -22,6 +21,19 @@ Rules:
 6. Reject unclear or unsupported instructions.
 7. Return only valid JSON.
 
+Ambiguity Detection Rules:
+8. If MOVE_FORWARD or MOVE_BACKWARD has no distance,
+   return valid=false and ask the user for the distance.
+9. If PICK_OBJECT has no object_name,
+   return valid=false and ask which object to pick.
+10. If the user only says "turn" without a direction,
+    return valid=false and ask whether to turn left or right.
+11. Never guess missing action parameters.
+12. If information is missing, explain exactly what
+    clarification is required.
+13. If the instruction is unrelated to the allowed actions,
+    reject it as unsupported.
+
 Expected JSON format:
 {
     "valid": true,
@@ -31,6 +43,16 @@ Expected JSON format:
     },
     "explanation": "The robot moves forward by two units."
 }
+
+For unclear instructions, use this format:
+{
+    "valid": false,
+    "action": null,
+    "parameters": {},
+    "explanation": "Please specify the distance."
+}
+
+Always return valid JSON only.
 """
 
 
@@ -57,5 +79,102 @@ Include:
 2. What changed in the environment.
 3. What the expected result is.
 
-Do not invent environmental changes that were not provided.
+Rules:
+1. Use the provided simulation result.
+2. Do not invent environmental changes.
+3. Clearly explain the actual result.
+4. Use simple and concise language.
+"""
+
+
+ENVIRONMENT_PREDICTION_PROMPT = """
+You are the WorldForge Environment Change Prediction Assistant.
+
+Your task is to predict possible environmental changes
+based on a simulation action.
+
+Rules:
+1. Understand the action and its parameters.
+2. Predict the expected environmental changes.
+3. Explain the possible result clearly.
+4. Do not claim that the simulation has already happened.
+5. Do not invent unrelated objects or events.
+6. Mention when the prediction depends on missing information.
+7. Use simple and concise language.
+8. Clearly identify the output as a prediction.
+"""
+
+
+def build_prediction_prompt(action: str, parameters: dict) -> str:
+    """Build a reusable prompt for predicting environmental changes."""
+
+    return f"""
+{ENVIRONMENT_PREDICTION_PROMPT}
+
+Simulation action:
+{action}
+
+Action parameters:
+{parameters}
+
+Predict the possible environmental changes.
+Clearly identify this as a prediction, not an actual simulation result.
+"""
+
+
+CONTEXT_AWARE_ACTION_PROMPT = """
+You are the WorldForge Context-Aware Action Processor.
+
+Convert the latest user instruction into a structured simulation command.
+
+Use the previous action history to understand references such as:
+- again
+- continue
+- do that
+- same distance
+- next
+
+Rules:
+1. Select only an allowed action.
+2. Use previous history only when it clearly helps interpret
+   the latest instruction.
+3. Never invent missing parameters.
+4. If the latest instruction is ambiguous, return valid=false.
+5. Do not treat previous actions as proof that the simulation
+   executed successfully.
+6. Return only valid JSON using the existing action response format.
+
+Context and Ambiguity Rules:
+7. If the latest instruction is incomplete, ask for clarification.
+8. Reuse previous parameters only when the reference is clear.
+9. Do not guess missing distances, directions, or object names.
+10. If multiple previous actions could match the instruction,
+    ask the user which action they mean.
+11. If the user says "again", identify the most recent relevant
+    action from the history.
+12. If the required context is unavailable, ask the user to clarify.
+13. Do not invent actions that are not in the allowed action list.
+14. Return valid=false when clarification is required.
+
+Always return valid JSON only.
+"""
+
+
+def build_contextual_action_prompt(
+    user_instruction: str,
+    action_history: list
+) -> str:
+    """Build a prompt using previous action history."""
+
+    return f"""
+{CONTEXT_AWARE_ACTION_PROMPT}
+
+Previous action history:
+{action_history}
+
+Latest user instruction:
+{user_instruction}
+
+Use the history only when relevant.
+Convert the latest instruction into the required JSON format.
 """

@@ -6,7 +6,7 @@ Member 2 is responsible for integrating Generative AI and Large Language Models 
 
 The module uses Google's Gemini API to understand natural-language instructions and convert them into structured simulation commands.
 
-It also generates natural-language explanations of simulation results.
+It also supports context-aware instructions, clarification of incomplete commands, environment change prediction, and natural-language explanations of simulation results.
 
 ## 2. Technologies Used
 
@@ -28,9 +28,13 @@ genai_module/
     action_processor.py
     prompts.py
     explanation_processor.py
+    prediction_processor.py
 
 test_gemini.py
 test_action_processor.py
+test_ambiguity.py
+test_context_aware.py
+test_prediction_processor.py
 test_explanation_processor.py
 ```
 
@@ -42,7 +46,7 @@ File: `gemini_client.py`
 
 - Loads the Gemini API key from the `.env` file.
 - Initializes the Gemini client.
-- Provides a reusable function to generate AI responses.
+- Provides a reusable Gemini API client.
 
 ### 4.2 Action Processor
 
@@ -53,7 +57,9 @@ File: `action_processor.py`
 - Extracts action parameters.
 - Converts instructions into structured JSON.
 - Validates actions and parameters.
-- Handles invalid instructions and API errors.
+- Handles incomplete and unsupported instructions.
+- Handles temporary Gemini API availability errors with retries.
+- Supports context-aware action processing using previous action history.
 
 Supported actions:
 
@@ -69,17 +75,32 @@ Supported actions:
 File: `prompts.py`
 
 - Stores reusable system prompts.
-- Defines action-processing instructions.
-- Provides simulation explanation instructions.
+- Defines natural-language action-processing instructions.
+- Defines ambiguity-handling rules.
+- Provides context-aware action-processing prompts.
+- Provides simulation explanation prompts.
+- Provides environment prediction prompts.
 
 ### 4.4 Explanation Processor
 
 File: `explanation_processor.py`
 
 - Accepts simulation action details.
-- Accepts the environment result.
-- Uses Gemini to generate a natural-language explanation.
-- Avoids inventing environmental changes not provided by the simulation.
+- Accepts environment results.
+- Uses Gemini to generate natural-language explanations.
+- Explains actions and environmental changes.
+- Avoids inventing environmental changes not provided by the simulation result.
+
+### 4.5 Environment Prediction Processor
+
+File: `prediction_processor.py`
+
+- Accepts a simulation action and its parameters.
+- Uses Gemini to predict possible environmental changes.
+- Explains expected outcomes.
+- Identifies when predictions depend on missing environmental information.
+- Clearly distinguishes predictions from actual simulation results.
+- Handles invalid actions and temporary API availability errors.
 
 ## 5. Installation
 
@@ -103,9 +124,9 @@ Never upload or share the actual API key.
 
 The `.gitignore` file excludes `.env` and Python cache files.
 
-## 7. Running the Modules
+## 7. Running the Tests
 
-Test Gemini API:
+Test Gemini API connection:
 
 ```bash
 py test_gemini.py
@@ -115,6 +136,24 @@ Test natural-language action processing:
 
 ```bash
 py test_action_processor.py
+```
+
+Test incomplete and ambiguous instructions:
+
+```bash
+py test_ambiguity.py
+```
+
+Test context-aware action processing:
+
+```bash
+py test_context_aware.py
+```
+
+Test environment change prediction:
+
+```bash
+py test_prediction_processor.py
 ```
 
 Test simulation explanations:
@@ -144,33 +183,73 @@ Expected structured output:
 }
 ```
 
-## 9. Example Simulation Explanation
+## 9. Ambiguity Handling
 
-Input:
+The module identifies incomplete instructions and requests clarification instead of guessing missing parameters.
+
+Examples:
+
+| User instruction | Expected clarification |
+|---|---|
+| Move forward | Please specify the distance. |
+| Pick it up | Please specify which object to pick up. |
+| Turn | Please specify whether to turn left or right. |
+| Do something | Reject as unsupported. |
+
+## 10. Context-Aware Processing
+
+The module uses previous action history to understand follow-up instructions.
+
+Example:
+
+1. User: Move forward by 2 steps.
+2. User: Now turn left.
+3. User: Move forward again.
+
+The module can identify the previous forward movement and reuse its distance when interpreting the final instruction.
+
+## 11. Environment Prediction
+
+Example input:
+
+- Action: MOVE_FORWARD
+- Distance: 2
+
+The prediction processor generates a description of the possible movement and environmental changes.
+
+Predictions are not treated as actual simulation results. Missing environmental information is acknowledged.
+
+## 12. Simulation Explanation
+
+Example input:
 
 - Action: MOVE_FORWARD
 - Distance: 2
 - Environment result: Robot moved from (0, 0) to (0, 2).
 
-Generated explanation:
+Example generated explanation:
 
 "The robot moved forward by two units. Its position changed from (0, 0) to (0, 2)."
 
-## 10. Testing Results
+The explanation processor uses the supplied environment result rather than independently claiming that the simulation was executed.
 
-The following tests have been performed:
+## 13. Testing Results
 
-1. Gemini API connection test – Successful.
-2. Natural-language action processing – Successful.
-3. Action identification – Successful.
-4. Parameter extraction – Successful.
-5. Invalid instruction handling – Successful.
-6. Prompt template integration – Successful.
-7. Simulation explanation generation – Successful.
+The following standalone module tests were executed successfully:
+
+1. Basic action processing – 4 test cases.
+2. Ambiguity handling – 4 test cases.
+3. Context-aware action processing – 3 test cases.
+4. Environment prediction – 2 test cases.
+5. Simulation explanation – 1 test case.
+
+**Total: 14 reported module test cases passed.**
+
+The Gemini API connection test was also performed separately.
 
 These are standalone module tests. Full integration with the WorldForge simulation engine and backend is still pending.
 
-## 11. Future Integration
+## 14. Future Integration
 
 The Member 2 module is intended to connect with the backend and simulation engine.
 
@@ -186,6 +265,6 @@ Expected workflow:
 
 The final command schema and backend interface must be coordinated with the other team members.
 
-## 12. Conclusion
+## 15. Conclusion
 
-The Member 2 Generative AI and LLM Integration module provides natural-language action processing, structured JSON command generation, reusable prompt templates, input validation, error handling, and AI-generated simulation explanations for the WorldForge project.
+The Member 2 Generative AI and LLM Integration module provides natural-language action processing, structured JSON command generation, context-aware instruction handling, ambiguity detection, environment change prediction, reusable prompt templates, input validation, API error handling, and AI-generated simulation explanations for the WorldForge project.
