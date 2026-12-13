@@ -1,0 +1,16 @@
+
+# Python environment
+.venv/
+
+# Python cache
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Generated dataset images
+data/frames/
+
+# Generated prediction images
+outputs/predictions/
+outputs/*.png
