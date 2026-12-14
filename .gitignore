@@ -1,9 +1,26 @@
+
+# Python cache
 __pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Virtual environments
 .venv/
 venv/
+
+# Environment variables and secrets
 .env
 .streamlit/secrets.toml
-.env
-__pycache__/
-*.py[cod]
+
+# Testing
+.pytest_cache/
+
+# Backup files
 genai_module/action_processor_backup.py
+
+# Generated dataset images
+data/frames/
+
+# Generated prediction images
+outputs/predictions/
+outputs/*.png
