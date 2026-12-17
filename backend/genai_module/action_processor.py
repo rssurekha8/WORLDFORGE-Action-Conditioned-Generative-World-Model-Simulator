@@ -1,3 +1,4 @@
+
 import json
 import time
 
@@ -14,6 +15,7 @@ ALLOWED_ACTIONS = {
     "TURN_LEFT",
     "TURN_RIGHT",
     "PICK_OBJECT",
+    "DROP_OBJECT",
     "STOP"
 }
 
@@ -34,9 +36,14 @@ def validate_action_result(result):
         return invalid_response("Invalid response format.")
 
     if result.get("valid") is not True:
-        return invalid_response(
-            result.get("explanation", "Instruction is not valid.")
-        )
+        explanation = result.get("explanation")
+
+        if not isinstance(explanation, str) or not explanation.strip():
+            return invalid_response(
+                "Please clarify your instruction."
+            )
+
+        return invalid_response(explanation)
 
     action = result.get("action")
     parameters = result.get("parameters")
@@ -55,19 +62,31 @@ def validate_action_result(result):
             or not isinstance(distance, (int, float))
             or distance <= 0
         ):
-            return invalid_response("Distance must be a positive number.")
+            return invalid_response(
+                "Please specify a valid positive distance."
+            )
 
     if action == "PICK_OBJECT":
         object_name = parameters.get("object_name")
 
         if not isinstance(object_name, str) or not object_name.strip():
-            return invalid_response("Object name is required.")
+            return invalid_response(
+                "Please specify which object to pick up."
+            )
+
+    if action == "DROP_OBJECT":
+        if parameters:
+            return invalid_response(
+                "DROP_OBJECT does not require additional parameters."
+            )
 
     return {
         "valid": True,
         "action": action,
         "parameters": parameters,
-        "explanation": str(result.get("explanation", "Action processed."))
+        "explanation": str(
+            result.get("explanation", "Action processed.")
+        )
     }
 
 
@@ -100,7 +119,9 @@ def process_action(user_instruction: str, action_history=None) -> dict:
             )
 
             if not response.text:
-                return invalid_response("Gemini returned an empty response.")
+                return invalid_response(
+                    "Gemini returned an empty response."
+                )
 
             result = json.loads(response.text)
             return validate_action_result(result)
