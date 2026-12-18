@@ -51,7 +51,7 @@ def do_action(request: ActionRequest):
     # If this fails, the action is NOT undone.
     try:
         prediction_text = predict_environment_changes(
-            result["action"], result["parameters"])
+            result["action"], result["parameters"], current_state=before)
     except Exception as error:
         prediction_text = f"Prediction failed: {error}"
 
@@ -74,3 +74,4 @@ def reset():
     state = START_STATE.copy()
     history.clear()
     return {"success": True, "state": state}
+
