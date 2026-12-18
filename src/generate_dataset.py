@@ -99,35 +99,45 @@ def draw_warehouse(robot, direction, obj, holding, frame_path):
     )
 
     # Direction indicator
-    offsets = {
-        "north": (0, -3),
-        "east": (3, 0),
-        "south": (0, 3),
-        "west": (-3, 0)
+   # Clear robot direction indicator (white arrow)
+
+    # Clear robot direction indicator
+    arrows = {
+        "north": [
+            (cx, cy - 7),
+            (cx - 4, cy),
+            (cx + 4, cy)
+        ],
+        "east": [
+            (cx + 7, cy),
+            (cx, cy - 4),
+            (cx, cy + 4)
+        ],
+        "south": [
+            (cx, cy + 7),
+            (cx - 4, cy),
+            (cx + 4, cy)
+        ],
+        "west": [
+            (cx - 7, cy),
+            (cx, cy - 4),
+            (cx, cy + 4)
+        ]
     }
 
-    dx, dy = offsets[direction]
-
-    draw.ellipse(
-        (
-            cx + dx - 1,
-            cy + dy - 1,
-            cx + dx + 1,
-            cy + dy + 1
-        ),
+    draw.polygon(
+        arrows[direction],
         fill="white"
     )
 
     # Object carried by robot
     if holding:
-
         draw.rectangle(
             (cx + 2, cy - 5, cx + 5, cy - 2),
             fill="#e6a23c"
         )
 
     image.save(frame_path)
-
 
 # ==========================================
 # CREATE VALID RANDOM STARTING POSITIONS
@@ -261,6 +271,7 @@ def create_dataset():
     for old_frame in FRAMES_DIR.glob("*.png"):
         old_frame.unlink()
 
+    
     rows = []
 
     random.seed(42)
@@ -268,51 +279,79 @@ def create_dataset():
     for episode in range(NUM_EPISODES):
 
         robot, direction, obj = create_starting_position()
-
         holding = False
 
+        # ==========================================
+        # PAIRED TURN EXAMPLES FROM SAME STARTING STATE
+        # ==========================================
+
+        turn_input_name = f"episode_{episode:03d}_turn_input.png"
+        turn_left_name = f"episode_{episode:03d}_turn_left.png"
+        turn_right_name = f"episode_{episode:03d}_turn_right.png"
+
+        draw_warehouse(
+            robot, direction, obj, holding,
+            FRAMES_DIR / turn_input_name
+        )
+
+        # Generate LEFT turn
+        left_robot, left_direction, left_obj, left_holding = execute_action(
+            robot, direction, obj, holding, "TURN_LEFT", 0
+        )
+
+        draw_warehouse(
+            left_robot, left_direction, left_obj, left_holding,
+            FRAMES_DIR / turn_left_name
+        )
+
+        # Generate RIGHT turn
+        right_robot, right_direction, right_obj, right_holding = execute_action(
+            robot, direction, obj, holding, "TURN_RIGHT", 0
+        )
+
+        draw_warehouse(
+            right_robot, right_direction, right_obj, right_holding,
+            FRAMES_DIR / turn_right_name
+        )
+
+        # Save paired training examples
+        rows.append({
+            "episode_id": episode,
+            "current_frame": turn_input_name,
+            "next_frame": turn_left_name,
+            "action": "TURN_LEFT",
+            "amount": 0
+        })
+
+        rows.append({
+            "episode_id": episode,
+            "current_frame": turn_input_name,
+            "next_frame": turn_right_name,
+            "action": "TURN_RIGHT",
+            "amount": 0
+        })
+
+        # Continue with original action sequence
         for step, (action, amount) in enumerate(ACTIONS):
 
-            current_name = (
-                f"episode_{episode:03d}_frame_{step:02d}.png"
-            )
-
-            next_name = (
-                f"episode_{episode:03d}_frame_{step + 1:02d}.png"
-            )
+            current_name = f"episode_{episode:03d}_frame_{step:02d}.png"
+            next_name = f"episode_{episode:03d}_frame_{step + 1:02d}.png"
 
             current_path = FRAMES_DIR / current_name
             next_path = FRAMES_DIR / next_name
 
-            # Save current frame
             draw_warehouse(
-                robot,
-                direction,
-                obj,
-                holding,
-                current_path
+                robot, direction, obj, holding, current_path
             )
 
-            # Execute action
             robot, direction, obj, holding = execute_action(
-                robot,
-                direction,
-                obj,
-                holding,
-                action,
-                amount
+                robot, direction, obj, holding, action, amount
             )
 
-            # Save next frame
             draw_warehouse(
-                robot,
-                direction,
-                obj,
-                holding,
-                next_path
+                robot, direction, obj, holding, next_path
             )
 
-            # Save training information
             rows.append({
                 "episode_id": episode,
                 "current_frame": current_name,
@@ -325,6 +364,7 @@ def create_dataset():
             raise ValueError(
                 f"Episode {episode} did not drop the object."
             )
+
 
     # Save CSV
     with open(
