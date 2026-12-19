@@ -1,6 +1,7 @@
+import threading
 import time
 from fastapi import FastAPI
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from genai_module.action_processor import process_action
 from genai_module.explanation_processor import generate_simulation_explanation
 from genai_module.prediction_processor import predict_environment_changes
@@ -11,6 +12,10 @@ app = FastAPI()
 START_STATE = {"x": 0, "y": 0, "direction": "NORTH", "holding": None}
 state = START_STATE.copy()
 history = []
+state_lock = threading.Lock()   # only one request changes the state at a time
+
+ALLOWED_ACTIONS = ["MOVE_FORWARD", "MOVE_BACKWARD", "TURN_LEFT", "TURN_RIGHT",
+                   "PICK_OBJECT", "DROP_OBJECT", "STOP"]
 
 
 class ActionRequest(BaseModel):
@@ -20,7 +25,7 @@ class ActionRequest(BaseModel):
 
 class StepRequest(BaseModel):
     action: str
-    parameters: dict = {}
+    parameters: dict = Field(default_factory=dict)   # safe default
 
 
 @app.get("/")
@@ -37,25 +42,29 @@ def do_action(request: ActionRequest):
         return {"success": False, "message": "Please enter an instruction."}
 
     # 1. AI understands the instruction
-    result = process_action(request.instruction, history[-5:], current_state=state)
+    with state_lock:
+        current = state.copy()
+        recent = list(history[-5:])
+    result = process_action(request.instruction, recent, current_state=current)
     if not result["valid"]:
         return {"success": False, "message": result["explanation"]}
 
     # 2. Member 1's simulation changes the state
-    before = state.copy()
-    try:
-        state = apply_action(state, result["action"], result["parameters"])
-    except ValueError as error:
-        return {"success": False, "message": str(error)}
-
-    history.append({"instruction": request.instruction,
-                    "action": result["action"],
-                    "parameters": result["parameters"]})
+    with state_lock:
+        before = state.copy()
+        try:
+            state = apply_action(state, result["action"], result["parameters"])
+        except ValueError as error:
+            return {"success": False, "message": str(error)}
+        history.append({"instruction": request.instruction,
+                        "action": result["action"],
+                        "parameters": result["parameters"]})
+        after = state.copy()
 
     # 3. AI explains what happened
     explanation = generate_simulation_explanation(
         result["action"], result["parameters"],
-        f"State before: {before}. State after: {state}")
+        f"State before: {before}. State after: {after}")
 
     # 4. AI predicts environment changes.
     # If this fails, the action is NOT undone.
@@ -66,7 +75,7 @@ def do_action(request: ActionRequest):
         prediction_text = f"Prediction failed: {error}"
 
     return {"success": True, "action": result["action"],
-            "parameters": result["parameters"], "state": state,
+            "parameters": result["parameters"], "state": after,
             "explanation": explanation,
             "prediction": {"text": prediction_text},
             "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
@@ -77,35 +86,51 @@ def step(request: StepRequest):
     """Fast API for programs (Gym style). No Gemini, so it is very fast."""
     global state
     started = time.perf_counter()
-    try:
-        state = apply_action(state, request.action, request.parameters)
-    except ValueError as error:
-        return {"success": False, "message": str(error)}
 
-    history.append({"instruction": "(step API)",
-                    "action": request.action.upper(),
-                    "parameters": request.parameters})
+    action = request.action.strip().upper()
+    if action not in ALLOWED_ACTIONS:
+        return {"success": False,
+                "message": f"Unknown action. Allowed actions: {ALLOWED_ACTIONS}"}
+
+    distance = request.parameters.get("distance")
+    if distance is not None and (isinstance(distance, bool)
+                                 or not isinstance(distance, (int, float))):
+        return {"success": False, "message": "distance must be a number."}
+
+    with state_lock:
+        try:
+            state = apply_action(state, action, request.parameters)
+        except ValueError as error:
+            return {"success": False, "message": str(error)}
+        history.append({"instruction": "(step API)", "action": action,
+                        "parameters": request.parameters})
+        observation = state.copy()
+
     return {"success": True,
-            "observation": state,
+            "observation": observation,
             "reward": 0.0,
             "done": False,
-            "info": {"action": request.action.upper()},
+            "info": {"action": action},
             "latency_ms": round((time.perf_counter() - started) * 1000, 3)}
 
 
 @app.get("/state")
 def get_state():
-    return state
+    with state_lock:
+        return state.copy()
 
 
 @app.get("/history")
 def get_history():
-    return history
+    with state_lock:
+        return list(history)
 
 
 @app.post("/reset")
 def reset():
     global state
-    state = START_STATE.copy()
-    history.clear()
-    return {"success": True, "observation": state, "state": state}
+    with state_lock:
+        state = START_STATE.copy()
+        history.clear()
+        observation = state.copy()
+    return {"success": True, "observation": observation, "state": observation}
