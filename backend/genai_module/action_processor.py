@@ -90,7 +90,11 @@ def validate_action_result(result):
     }
 
 
-def process_action(user_instruction: str, action_history=None) -> dict:
+def process_action(
+    user_instruction: str,
+    action_history=None,
+    current_state=None
+) -> dict:
     """Convert natural language into a validated WorldForge command."""
 
     if not isinstance(user_instruction, str) or not user_instruction.strip():
@@ -102,13 +106,21 @@ def process_action(user_instruction: str, action_history=None) -> dict:
     if not isinstance(action_history, list):
         return invalid_response("Invalid action history.")
 
-    if action_history:
-        prompt = build_contextual_action_prompt(
-            user_instruction,
-            action_history
-        )
-    else:
-        prompt = build_action_prompt(user_instruction)
+    if current_state is not None and not isinstance(current_state, dict):
+        return invalid_response("Invalid current simulation state.")
+
+    try:
+        if action_history or current_state is not None:
+            prompt = build_contextual_action_prompt(
+                user_instruction,
+                action_history,
+                current_state
+            )
+        else:
+            prompt = build_action_prompt(user_instruction)
+
+    except (TypeError, ValueError):
+        return invalid_response("Invalid simulation context data.")
 
     for attempt in range(3):
         try:
