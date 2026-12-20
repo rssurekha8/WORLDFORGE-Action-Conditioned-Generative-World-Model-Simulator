@@ -1,4 +1,4 @@
-# WORLDFORGE Action-Conditioned Generative World Model Simulator
+﻿# WORLDFORGE Action-Conditioned Generative World Model Simulator
 
 ## Member 2 - Development Progress
 
@@ -55,12 +55,34 @@ The state-aware test suite includes five automated tests covering current-state 
 
 ## Backend Integration Note
 
-The Member 2 modules are ready for backend integration.
+The Member 2 modules have been connected to the backend /action flow in the pushed integration code.
 
 The backend should pass the current simulation state and recent action history to the Action Processor. It should also call the Prediction Processor after a successful simulation action and return the prediction in the API response.
 
-Complete end-to-end integration requires the corresponding backend updates.
+Further verification is required for complete end-to-end API behaviour and prediction accuracy against actual simulator outputs.
 
 ## Development Role
 
 **Member 2 - Generative AI and LLM Integration**
+
+## Gemini Client Configuration
+
+Gemini API calls are centralized in genai_module/gemini_client.py.
+
+- Default model: gemini-3.5-flash-lite
+- Optional model override: GEMINI_MODEL
+- Request timeout: 30 seconds
+- Maximum API attempts: 3
+- Retryable API error codes: 429, 500, 502, 503, 504
+- API key environment variable: GEMINI_API_KEY
+
+Keep the API key in the local .env file. Never commit it to GitHub.
+
+## Latest Offline Unit Tests
+
+The latest reported offline unit-test run completed with 22 passing tests.
+
+Command:
+python -m pytest test_gemini_client.py test_state_aware.py test_prediction_state_aware.py test_explanation_processor.py -v
+
+These tests do not establish live Gemini API or complete end-to-end simulator validation.

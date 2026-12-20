@@ -12,7 +12,7 @@ It also supports context-aware instructions, clarification of incomplete command
 
 - Python
 - Google Gemini API
-- Gemini 2.5 Flash
+- Gemini 3.5 Flash Lite (gemini-3.5-flash-lite)
 - Google Gen AI SDK
 - python-dotenv
 - JSON
@@ -243,15 +243,15 @@ The following standalone module tests were executed successfully:
 4. Environment prediction – 2 test cases.
 5. Simulation explanation – 1 test case.
 
-**Total: 14 reported module test cases passed.**
+**Earlier standalone module testing: 14 reported test cases passed.**
 
 The Gemini API connection test was also performed separately.
 
-These are standalone module tests. Full integration with the WorldForge simulation engine and backend is still pending.
+The above results describe earlier standalone module tests. The latest offline unit-test suite completed with 22 passing tests. Full end-to-end validation against the live backend and simulation engine remains pending.
 
 ## 14. Future Integration
 
-The Member 2 module is intended to connect with the backend and simulation engine.
+The Member 2 modules have been connected to the pushed backend /action integration flow. Further end-to-end validation with the simulation engine remains necessary.
 
 Expected workflow:
 
@@ -268,14 +268,35 @@ The final command schema and backend interface must be coordinated with the othe
 ## 15. Conclusion
 
 The Member 2 Generative AI and LLM Integration module provides natural-language action processing, structured JSON command generation, context-aware instruction handling, ambiguity detection, environment change prediction, reusable prompt templates, input validation, API error handling, and AI-generated simulation explanations for the WorldForge project.
-## 16. Backend Integration Preparation – 14 December 2026
+## 16. Backend Integration Status - 20 December 2026
 
-The Member 2 function interfaces were reviewed and verified in preparation for backend integration.
+The following Member 2 interfaces and configuration details were checked during the integration review:
 
-- Confirmed the Gemini model configuration as `gemini-2.5-flash`.
+- Confirmed the Gemini model configuration as `gemini-3.5-flash-lite`.
 - Verified `process_action(user_instruction, action_history=None)` for natural-language action processing.
 - Confirmed that action history is accepted as a Python list for context-aware processing.
 - Verified `generate_simulation_explanation(action, parameters, environment_result)` for generating explanations from actual simulation results.
-- Reviewed the backend Member-C branch and identified the current dummy action response.
-- Full backend integration, simulation state format confirmation, and action history coordination remain pending.
+- An earlier review of the Member-C branch identified a placeholder action response; the current pushed integration flow requires end-to-end verification.
+- The Member 2 modules are connected to the pushed backend /action flow. Remaining work includes confirming the canonical simulation state and action schema with Member 1, validating action-history flow with the backend, completing end-to-end API tests, and checking predictions against actual simulator outputs.
 
+
+
+## 17. Centralized Gemini Client Configuration
+
+Gemini API calls are managed through genai_module/gemini_client.py.
+
+- Default model: gemini-3.5-flash-lite
+- Optional model override: GEMINI_MODEL
+- API key variable: GEMINI_API_KEY
+- Request timeout: 30 seconds
+- Maximum attempts: 3
+- Retryable API error codes: 429, 500, 502, 503, and 504
+- Retry delay: 2 seconds multiplied by the retry attempt number
+
+The API key must remain in the local .env file and must never be committed to the repository.
+
+Latest offline test command:
+
+python -m pytest test_gemini_client.py test_state_aware.py test_prediction_state_aware.py test_explanation_processor.py -v
+
+Latest reported result: 22 tests passed. This does not represent live API or full end-to-end simulator testing.
