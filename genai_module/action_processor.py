@@ -1,6 +1,8 @@
 ﻿
 import json
-
+import math
+from unittest import result
+from unittest import result
 from genai_module.gemini_client import generate_response
 from genai_module.prompts import (
     build_action_prompt,
@@ -43,10 +45,10 @@ def validate_action_result(result):
             )
 
         return invalid_response(explanation)
-
     action = result.get("action")
     parameters = result.get("parameters")
-
+    if not isinstance(action, str):
+         return invalid_response("Invalid action format.")
     if action not in ALLOWED_ACTIONS:
         return invalid_response("Unsupported simulation action.")
 
@@ -59,6 +61,7 @@ def validate_action_result(result):
         if (
             isinstance(distance, bool)
             or not isinstance(distance, (int, float))
+            or not math.isfinite(distance)
             or distance <= 0
         ):
             return invalid_response(
