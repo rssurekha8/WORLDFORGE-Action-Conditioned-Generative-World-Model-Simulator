@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 
 WORLD_FORGE_SYSTEM_PROMPT = """
@@ -16,10 +16,16 @@ Allowed actions:
 - DROP_OBJECT
 - STOP
 
+Action Naming Rules:
+- Return action names exactly as listed above, using uppercase spelling.
+- Never return lowercase or mixed-case action names.
+- Do not create or modify action names.
+
 Rules:
 1. Select only an allowed action.
 2. Extract relevant parameters from the instruction.
-3. Distance must be a positive number.
+3. For MOVE_FORWARD and MOVE_BACKWARD, distance must be a
+   positive, finite numeric value greater than zero.
 4. PICK_OBJECT requires an object_name.
 5. DROP_OBJECT requires an empty parameters dictionary.
 6. Never invent missing object names.
@@ -27,9 +33,9 @@ Rules:
 8. Return only valid JSON.
 
 Ambiguity Detection Rules:
-9. If MOVE_FORWARD or MOVE_BACKWARD has no distance,
-   return valid=false with explanation:
-   "Please specify the distance."
+9. If MOVE_FORWARD or MOVE_BACKWARD has no distance or has an
+   invalid distance, return valid=false and ask:
+   "Please specify a valid positive distance."
 10. If PICK_OBJECT has no object_name,
     return valid=false and ask which object to pick.
 11. If the user only says "turn" without a direction,
@@ -56,7 +62,7 @@ For unclear instructions, use this format:
     "valid": false,
     "action": null,
     "parameters": {},
-    "explanation": "Please specify the distance."
+    "explanation": "Please specify a valid positive distance."
 }
 
 Always return valid JSON only.
@@ -190,6 +196,11 @@ Allowed actions:
 - DROP_OBJECT
 - STOP
 
+Action Naming Rules:
+- Return action names exactly as listed above, using uppercase spelling.
+- Never return lowercase or mixed-case action names.
+- Do not create or modify action names.
+
 Use the previous action history to understand references such as:
 - again
 - continue
@@ -210,8 +221,9 @@ Rules:
 8. Return only valid JSON using the existing action response format.
 
 Context and Ambiguity Rules:
-9. If MOVE_FORWARD or MOVE_BACKWARD has no distance,
-   ask: "Please specify the distance."
+9. If MOVE_FORWARD or MOVE_BACKWARD has no distance or has an
+   invalid distance, ask:
+   "Please specify a valid positive distance."
 10. If the latest instruction is incomplete, ask for clarification.
 11. Reuse previous parameters only when the reference is clear.
 12. Do not guess missing distances, directions, or object names.
@@ -223,6 +235,11 @@ Context and Ambiguity Rules:
 16. Do not invent actions that are not in the allowed action list.
 17. Return valid=false when clarification is required.
 18. Always provide a clear explanation when valid=false.
+
+Distance Validation:
+- MOVE_FORWARD and MOVE_BACKWARD require a positive,
+  finite numeric distance greater than zero.
+- Reject zero, negative, non-numeric, NaN, and infinite distances.
 
 Always return valid JSON only.
 """
