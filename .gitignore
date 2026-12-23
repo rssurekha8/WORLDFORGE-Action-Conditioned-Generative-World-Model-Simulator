@@ -24,3 +24,6 @@ data/frames/
 # Generated prediction images
 outputs/predictions/
 outputs/*.png
+# Generated outputs and model checkpoints
+outputs/
+*.pth

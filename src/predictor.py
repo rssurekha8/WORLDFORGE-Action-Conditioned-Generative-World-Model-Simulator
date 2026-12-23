@@ -5,93 +5,94 @@ import torch
 from PIL import Image
 
 try:
-    from .model import ActionConditionedModel
+    from .model import (
+        ActionConditionedModel,
+        ResidualActionConditionedModel
+    )
     from .dataset import ACTION_TO_ID
 except ImportError:
-    from model import ActionConditionedModel
+    from model import (
+        ActionConditionedModel,
+        ResidualActionConditionedModel
+    )
     from dataset import ACTION_TO_ID
 
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = ROOT / "outputs" / "worldforge_improved.pth"
-PREDICTION_DIR = ROOT / "outputs" / "predictions"
+OUTPUT_DIR = ROOT / "outputs"
+
+MODEL_PATH = OUTPUT_DIR / "worldforge_improved.pth"
+QUALITY_MODEL_PATH = OUTPUT_DIR / "worldforge_quality.pth"
+RESIDUAL_MODEL_PATH = OUTPUT_DIR / "worldforge_residual.pth"
+
+PREDICTION_DIR = OUTPUT_DIR / "predictions"
 
 IMAGE_SIZE = 64
 DEVICE = torch.device("cpu")
 
-_model = None
+_models = {}
 
 
-def load_model():
-    """Load the trained WorldForge model once and reuse it."""
-    global _model
+def load_model(model_path=None):
 
-    if _model is not None:
-        return _model
+    if model_path is None:
+        model_path = RESIDUAL_MODEL_PATH
 
-    if not MODEL_PATH.exists():
+    model_path = Path(model_path).resolve()
+
+    if model_path in _models:
+        return _models[model_path]
+
+    if not model_path.exists():
         raise FileNotFoundError(
-            f"Trained model not found: {MODEL_PATH}. "
-            "Run python src/train.py first."
+            f"Checkpoint not found: {model_path}"
         )
 
     checkpoint = torch.load(
-        MODEL_PATH,
+        model_path,
         map_location=DEVICE,
         weights_only=True
     )
 
-    model = ActionConditionedModel(num_actions=len(ACTION_TO_ID))
-    model.load_state_dict(checkpoint["model_state_dict"])
+    saved_actions = checkpoint.get("action_to_id")
+
+    if saved_actions is not None and saved_actions != ACTION_TO_ID:
+        raise ValueError(
+            "Checkpoint action mapping does not match dataset.py"
+        )
+
+    # Select architecture based on checkpoint
+    if model_path.name == "worldforge_residual.pth":
+        model = ResidualActionConditionedModel(
+            num_actions=len(ACTION_TO_ID)
+        )
+    else:
+        model = ActionConditionedModel(
+            num_actions=len(ACTION_TO_ID)
+        )
+
+    model.load_state_dict(
+        checkpoint["model_state_dict"]
+    )
+
     model.to(DEVICE)
     model.eval()
 
-    _model = model
-    return _model
+    _models[model_path] = model
+
+    print("Loaded model:", model_path.name)
+
+    return model
 
 
-def predict_next_frame(
-    image_path,
-    action_name,
-    amount=0.0,
-    output_path=None
-):
-    """
-    Predict the next warehouse frame.
+def preprocess_image(image_path):
 
-    Args:
-        image_path: Path to the current warehouse image.
-        action_name: MOVE_FORWARD, TURN_LEFT, TURN_RIGHT,
-                     PICK_OBJECT, or DROP_OBJECT.
-        amount: Movement amount. Use 0 for non-movement actions.
-        output_path: Optional path for saving the predicted image.
-
-    Returns:
-        Dictionary containing success, action, amount,
-        prediction path and image size.
-    """
-
-    action_name = action_name.upper().strip()
-
-    if action_name not in ACTION_TO_ID:
-        raise ValueError(
-            f"Unsupported action: {action_name}. "
-            f"Supported actions: {list(ACTION_TO_ID.keys())}"
-        )
-
-    image_path = Path(image_path)
-
-    if not image_path.exists():
-        raise FileNotFoundError(f"Input image not found: {image_path}")
-
-    amount = float(amount)
-
-    if amount < 0:
-        raise ValueError("Movement amount cannot be negative.")
-
-    # Load and preprocess current frame
     image = Image.open(image_path).convert("RGB")
-    image = image.resize((IMAGE_SIZE, IMAGE_SIZE))
+
+    image = image.resize(
+        (IMAGE_SIZE, IMAGE_SIZE),
+        Image.Resampling.BILINEAR
+    )
 
     image_tensor = torch.tensor(
         list(image.getdata()),
@@ -99,12 +100,30 @@ def predict_next_frame(
     )
 
     image_tensor = image_tensor.reshape(
-        IMAGE_SIZE, IMAGE_SIZE, 3
+        IMAGE_SIZE,
+        IMAGE_SIZE,
+        3
     ).permute(2, 0, 1) / 255.0
 
-    image_tensor = image_tensor.unsqueeze(0).to(DEVICE)
+    return image_tensor.unsqueeze(0).to(DEVICE)
 
-    # Prepare action and amount
+
+def generate_prediction(
+    image_path,
+    action_name,
+    amount=0.0,
+    model_path=None
+):
+
+    action_name = action_name.upper().strip()
+
+    if action_name not in ACTION_TO_ID:
+        raise ValueError(
+            f"Unsupported action: {action_name}"
+        )
+
+    image_tensor = preprocess_image(image_path)
+
     action_tensor = torch.tensor(
         [ACTION_TO_ID[action_name]],
         dtype=torch.long,
@@ -112,13 +131,12 @@ def predict_next_frame(
     )
 
     amount_tensor = torch.tensor(
-        [amount],
+        [float(amount)],
         dtype=torch.float32,
         device=DEVICE
     )
 
-    # Predict next frame
-    model = load_model()
+    model = load_model(model_path)
 
     with torch.no_grad():
         prediction = model(
@@ -129,26 +147,64 @@ def predict_next_frame(
 
     prediction = prediction.squeeze(0).cpu().clamp(0, 1)
 
-    # Convert prediction tensor into an image
     prediction_image = (
         prediction.permute(1, 2, 0).numpy() * 255
     ).round().astype("uint8")
 
-    result_image = Image.fromarray(prediction_image)
+    return Image.fromarray(prediction_image)
 
-    # Save predicted frame
+
+def predict_next_frame(
+    image_path,
+    action_name,
+    amount=0.0,
+    output_path=None,
+    model_path=None
+):
+
+    image_path = Path(image_path)
+
+    if not image_path.exists():
+        raise FileNotFoundError(
+            f"Input image not found: {image_path}"
+        )
+
+    amount = float(amount)
+
+    if amount < 0:
+        raise ValueError(
+            "Movement amount cannot be negative."
+        )
+
+    result_image = generate_prediction(
+        image_path,
+        action_name,
+        amount,
+        model_path
+    )
+
     if output_path is None:
-        PREDICTION_DIR.mkdir(parents=True, exist_ok=True)
-        output_path = PREDICTION_DIR / "predicted_next_frame.png"
+        PREDICTION_DIR.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        output_path = (
+            PREDICTION_DIR / "predicted_next_frame.png"
+        )
+
     else:
         output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
 
     result_image.save(output_path)
 
     return {
         "success": True,
-        "action": action_name,
+        "action": action_name.upper().strip(),
         "amount": amount,
         "prediction_path": str(output_path),
         "image_width": IMAGE_SIZE,
@@ -157,15 +213,14 @@ def predict_next_frame(
 
 
 if __name__ == "__main__":
-    print("WorldForge prediction module")
-    print("Supported actions:", list(ACTION_TO_ID.keys()))
-    print("Model file:", MODEL_PATH)
-    print("Model exists:", MODEL_PATH.exists())
 
-    if MODEL_PATH.exists():
-        print("Loading trained model...")
-        load_model()
-        print("Model loaded successfully!")
-        print("Prediction module is ready.")
-    else:
-        print("Train the model first using: python src/train.py")
+    print("World Forge Residual V2 Predictor")
+
+    print(
+        "Checkpoint exists:",
+        RESIDUAL_MODEL_PATH.exists()
+    )
+
+    model = load_model()
+
+    print("Residual V2 model ready!")

@@ -1,31 +1,184 @@
 
 from pathlib import Path
 import uuid
+import threading
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from genai_module.action_processor import process_action
 from src.predictor import predict_next_frame
+from src.dataset import ACTION_TO_ID
 
 
 app = FastAPI(title="World Forge Backend")
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
-INITIAL_FRAME = ROOT / "data" / "frames" / "episode_000_frame_00.png"
+INITIAL_FRAME = (
+    ROOT / "data" / "frames" / "episode_000_frame_00.png"
+)
+
+PREDICTION_DIR = ROOT / "outputs" / "predictions"
+PREDICTION_DIR.mkdir(parents=True, exist_ok=True)
+
+MODEL_PATH = ROOT / "outputs" / "worldforge_residual.pth"
+
+# Store the latest frame for each browser session.
+sessions = {}
+sessions_lock = threading.Lock()
 
 
 class ActionRequest(BaseModel):
     instruction: str
+    session_id: str | None = None
     image_path: str | None = None
+
+
+class ControlRequest(BaseModel):
+    session_id: str | None = None
+    action: str
+    amount: float = 1.0
+
+
+class ResetRequest(BaseModel):
+    session_id: str | None = None
 
 
 @app.get("/")
 def home():
     return {
-        "message": "World Forge backend is running"
+        "message": "World Forge backend is running",
+        "model": "Residual V2",
+        "actions": list(ACTION_TO_ID.keys())
     }
+
+
+def create_session():
+    session_id = uuid.uuid4().hex
+
+    with sessions_lock:
+        sessions[session_id] = INITIAL_FRAME
+
+    return session_id
+
+
+def get_current_frame(session_id):
+    with sessions_lock:
+        if session_id not in sessions:
+            sessions[session_id] = INITIAL_FRAME
+
+        return sessions[session_id]
+
+
+def generate_action(session_id, action, amount):
+
+    action = action.upper().strip()
+
+    if action not in ACTION_TO_ID:
+        raise ValueError(f"Unsupported action: {action}")
+
+    if amount < 0:
+        raise ValueError("Movement amount cannot be negative.")
+
+    current_frame = get_current_frame(session_id)
+
+    next_frame = (
+        PREDICTION_DIR /
+        f"predicted_{uuid.uuid4().hex}.png"
+    )
+
+    prediction = predict_next_frame(
+        image_path=str(current_frame),
+        action_name=action,
+        amount=float(amount),
+        output_path=str(next_frame),
+        model_path=MODEL_PATH
+    )
+
+    with sessions_lock:
+        sessions[session_id] = next_frame
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "action": action,
+        "amount": amount,
+        "prediction": prediction,
+        "image_url": f"/frame/{session_id}"
+    }
+
+
+@app.post("/reset")
+def reset_world(request: ResetRequest):
+
+    session_id = request.session_id or uuid.uuid4().hex
+
+    with sessions_lock:
+        sessions[session_id] = INITIAL_FRAME
+
+    return {
+        "success": True,
+        "session_id": session_id,
+        "message": "World reset successfully.",
+        "image_url": f"/frame/{session_id}"
+    }
+
+
+@app.post("/control")
+def control_world(request: ControlRequest):
+
+    try:
+        session_id = request.session_id or uuid.uuid4().hex
+
+        if request.session_id is None:
+            create_session_with_id(session_id)
+
+        return generate_action(
+            session_id,
+            request.action,
+            request.amount
+        )
+
+    except (ValueError, FileNotFoundError) as error:
+        return {
+            "success": False,
+            "message": str(error)
+        }
+
+    except Exception as error:
+        return {
+            "success": False,
+            "message": f"Prediction failed: {str(error)}"
+        }
+
+
+def create_session_with_id(session_id):
+
+    with sessions_lock:
+        if session_id not in sessions:
+            sessions[session_id] = INITIAL_FRAME
+
+
+@app.get("/frame/{session_id}")
+def get_frame(session_id: str):
+
+    frame_path = get_current_frame(session_id)
+
+    return FileResponse(
+        path=str(frame_path),
+        media_type="image/png"
+    )
 
 
 @app.post("/action")
@@ -37,78 +190,54 @@ def do_action(request: ActionRequest):
             "message": "Please enter an instruction."
         }
 
-    # Step 1: Process natural-language instruction using Gemini
-    result = process_action(request.instruction)
-
-    if not result["valid"]:
-        return {
-            "success": False,
-            "message": result["explanation"],
-            "action": None,
-            "parameters": {},
-            "state": None,
-            "explanation": result["explanation"]
-        }
-
-    action_name = result["action"]
-    parameters = result["parameters"]
-
-    # Step 2: Get movement amount
-    amount = parameters.get(
-        "distance",
-        parameters.get("amount", 0.0)
-    )
-
-    # Step 3: Generate the next environment image
-       # Step 3: Generate the next environment image
     try:
+        result = process_action(request.instruction)
 
-        current_frame = (
-            Path(request.image_path)
-            if request.image_path
-            else INITIAL_FRAME
+        if not result["valid"]:
+            return {
+                "success": False,
+                "message": result["explanation"],
+                "action": None
+            }
+
+        action_name = result["action"]
+
+        amount = result["parameters"].get(
+            "distance",
+            result["parameters"].get("amount", 0.0)
         )
 
-        # Create a unique filename for every prediction
-        prediction_dir = ROOT / "outputs" / "predictions"
-        prediction_dir.mkdir(parents=True, exist_ok=True)
+        session_id = request.session_id or uuid.uuid4().hex
 
-        next_frame_path = (
-            prediction_dir / f"predicted_{uuid.uuid4().hex}.png"
+        if request.image_path:
+            current_frame = Path(request.image_path)
+
+            if not current_frame.is_file():
+                raise FileNotFoundError(
+                    f"Input image not found: {current_frame}"
+                )
+
+            create_session_with_id(session_id)
+
+            with sessions_lock:
+                sessions[session_id] = current_frame
+
+        else:
+            create_session_with_id(session_id)
+
+        response = generate_action(
+            session_id,
+            action_name,
+            float(amount)
         )
 
-        prediction = predict_next_frame(
-            image_path=str(current_frame),
-            action_name=action_name,
-            amount=float(amount),
-            output_path=str(next_frame_path)
-        )
+        response["parameters"] = result["parameters"]
+        response["explanation"] = result["explanation"]
 
-        return {
-            "success": True,
-            "action": action_name,
-            "parameters": parameters,
-            "state": None,
-            "prediction": prediction,
-            "explanation": result["explanation"]
-        }
-
-    except (ValueError, FileNotFoundError) as error:
-
-        return {
-            "success": False,
-            "action": action_name,
-            "parameters": parameters,
-            "state": None,
-            "message": str(error),
-            "explanation": result["explanation"]
-        }
-        st.write("DEBUG - Prediction Response:")
-        st.json(prediction)
+        return response
 
     except Exception as error:
-
         return {
             "success": False,
-            "message": f"Prediction failed: {str(error)}"
+            "message": f"Action failed: {str(error)}"
         }
