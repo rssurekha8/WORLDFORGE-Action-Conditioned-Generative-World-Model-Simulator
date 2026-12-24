@@ -7,6 +7,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from aiortc import RTCPeerConnection, RTCSessionDescription
+from src.webrtc_stream import WorldVideoTrack
 
 from genai_module.action_processor import process_action
 from src.predictor import predict_next_frame
@@ -37,6 +39,8 @@ MODEL_PATH = ROOT / "outputs" / "worldforge_residual.pth"
 # Store the latest frame for each browser session.
 sessions = {}
 sessions_lock = threading.Lock()
+# Active WebRTC connections
+pcs = set()
 
 
 class ActionRequest(BaseModel):
@@ -50,9 +54,48 @@ class ControlRequest(BaseModel):
     action: str
     amount: float = 1.0
 
-
 class ResetRequest(BaseModel):
     session_id: str | None = None
+class OfferRequest(BaseModel):
+    sdp: str
+    type: str
+
+
+@app.post("/offer")
+async def create_offer(request: OfferRequest):
+
+    pc = RTCPeerConnection()
+    pcs.add(pc)
+
+    @pc.on("connectionstatechange")
+    async def on_connectionstatechange():
+        if pc.connectionState in ["failed", "closed"]:
+            await pc.close()
+            pcs.discard(pc)
+
+    try:
+        offer = RTCSessionDescription(
+            sdp=request.sdp,
+            type=request.type
+        )
+
+        await pc.setRemoteDescription(offer)
+
+        pc.addTrack(WorldVideoTrack())
+
+        answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+
+        return {
+            "sdp": pc.localDescription.sdp,
+            "type": pc.localDescription.type
+        }
+
+    except Exception:
+        await pc.close()
+        pcs.discard(pc)
+        raise
+
 
 
 @app.get("/")
