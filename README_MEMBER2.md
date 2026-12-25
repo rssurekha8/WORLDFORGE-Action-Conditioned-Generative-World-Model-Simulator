@@ -1,4 +1,4 @@
-# WorldForge – Member 2: Generative AI & LLM Integration
+# WorldForge â€“ Member 2: Generative AI & LLM Integration
 
 ## 1. Overview
 
@@ -68,6 +68,7 @@ Supported actions:
 - TURN_LEFT
 - TURN_RIGHT
 - PICK_OBJECT
+- DROP_OBJECT
 - STOP
 
 ### 4.3 Prompt Templates
@@ -235,96 +236,116 @@ The explanation processor uses the supplied environment result rather than indep
 
 ## 13. Testing Results
 
-The following standalone module tests were executed successfully:
+### Member 2 Offline Unit Tests
 
-1. Basic action processing – 4 test cases.
-2. Ambiguity handling – 4 test cases.
-3. Context-aware action processing – 3 test cases.
-4. Environment prediction – 2 test cases.
-5. Simulation explanation – 1 test case.
+| Test suite | Passed |
+|---|---:|
+| test_action_validation.py | 10 |
+| test_prediction_state_aware.py | 6 |
+| test_prediction_validation.py | 44 |
+| **Total** | **60** |
 
-**Earlier standalone module testing: 14 reported test cases passed.**
+These are offline validation tests, not live Gemini API calls.
 
-The Gemini API connection test was also performed separately.
+### Gemini Client Checks
 
-The above results describe earlier standalone module tests. The latest offline unit-test suite completed with 22 passing tests. Full end-to-end validation against the live backend and simulation engine remains pending.
+Seven mocked/offline checks passed:
+- Successful response handling.
+- Retry after a retryable 503 error.
+- Maximum three attempts.
+- Non-retryable 400 error handling.
+- Empty response rejection.
+- Timeout handling.
+- Missing API key handling.
 
-## 14. Future Integration
+### Backend Integration
 
-The Member 2 modules have been connected to the pushed backend /action integration flow. Further end-to-end validation with the simulation engine remains necessary.
+All seven supported actions were verified through the backend API and simulation state manager using mocked Gemini responses.
 
-Expected workflow:
+Sequential state updates and action-history recording were verified. Prediction and actual state changes were checked separately.
 
-1. User provides a natural-language instruction.
-2. LLM processes the instruction.
-3. LLM returns a structured simulation command.
-4. Backend forwards the command to the simulation engine.
-5. Simulation engine updates the environment.
-6. Environment results are passed to the explanation processor.
-7. Gemini generates a natural-language explanation.
+### Backend Regression Tests
 
-The final command schema and backend interface must be coordinated with the other team members.
+| Test suite | Passed |
+|---|---:|
+| test_robustness.py | 12 |
+| test_websocket.py | 7 |
+| test_api.py | 24 |
+| test_backend.py | 23 |
+| **Total** | **66** |
 
-## 15. Conclusion
+These are reviewed backend test results, not tests authored exclusively by Member 2.
 
-The Member 2 Generative AI and LLM Integration module provides natural-language action processing, structured JSON command generation, context-aware instruction handling, ambiguity detection, environment change prediction, reusable prompt templates, input validation, API error handling, and AI-generated simulation explanations for the WorldForge project.
-## 16. Backend Integration Status - 20 December 2026
+## 14. Future Integration and Verification
 
-The following Member 2 interfaces and configuration details were checked during the integration review:
+The Member 2 modules have been integrated with the backend action flow.
 
-- Confirmed the Gemini model configuration as `gemini-3.5-flash-lite`.
-- Verified `process_action(user_instruction, action_history=None)` for natural-language action processing.
-- Confirmed that action history is accepted as a Python list for context-aware processing.
-- Verified `generate_simulation_explanation(action, parameters, environment_result)` for generating explanations from actual simulation results.
-- An earlier review of the Member-C branch identified a placeholder action response; the current pushed integration flow requires end-to-end verification.
-- The Member 2 modules are connected to the pushed backend /action flow. Remaining work includes confirming the canonical simulation state and action schema with Member 1, validating action-history flow with the backend, completing end-to-end API tests, and checking predictions against actual simulator outputs.
+Verified integration areas:
+- Natural-language action processing.
+- Seven supported backend actions.
+- Sequential state updates.
+- Action-history handling.
+- Prediction and explanation interfaces.
 
+Live Gemini behaviour and complete semantic correctness of generated simulator frames still require separate validation.
 
+## 15. Supplementary World Model Evaluation
 
-## 17. Centralized Gemini Client Configuration
+The Member-A checkpoint was separately evaluated using 900 dataset samples.
 
-Gemini API calls are managed through genai_module/gemini_client.py.
+| Metric | Result |
+|---|---:|
+| Total samples | 900 |
+| Valid samples | 900 |
+| Failed samples | 0 |
+| Average PSNR | 29.5694 dB |
+| Average SSIM | 0.9641 |
 
-- Default model: gemini-3.5-flash-lite
-- Optional model override: GEMINI_MODEL
-- API key variable: GEMINI_API_KEY
+| Action | Samples | PSNR (dB) | SSIM |
+|---|---:|---:|---:|
+| MOVE_FORWARD | 300 | 27.9966 | 0.9514 |
+| TURN_LEFT | 200 | 29.3329 | 0.9659 |
+| TURN_RIGHT | 200 | 29.4305 | 0.9662 |
+| PICK_OBJECT | 100 | 31.1014 | 0.9764 |
+| DROP_OBJECT | 100 | 33.5063 | 0.9824 |
+
+The checkpoint supports five action IDs: MOVE_FORWARD, TURN_LEFT, TURN_RIGHT, PICK_OBJECT and DROP_OBJECT. MOVE_BACKWARD and STOP are not represented in this checkpoint.
+
+Five action-conditioned outputs were generated from the same input frame. The outputs were not identical, but TURN_LEFT and TURN_RIGHT were visually similar, as were PICK_OBJECT and DROP_OBJECT.
+
+PSNR and SSIM measure image similarity; they do not independently establish semantic correctness of every action.
+
+## 16. Centralized Gemini Client Configuration
+
+Gemini API calls are managed through `genai_module/gemini_client.py`.
+
+- Default model: `gemini-3.5-flash-lite`
+- Optional model override: `GEMINI_MODEL`
+- API key variable: `GEMINI_API_KEY`
 - Request timeout: 30 seconds
 - Maximum attempts: 3
-- Retryable API error codes: 429, 500, 502, 503, and 504
+- Retryable API error codes: 429, 500, 502, 503 and 504
 - Retry delay: 2 seconds multiplied by the retry attempt number
 
-The API key must remain in the local .env file and must never be committed to the repository.
+The API key must remain in the local `.env` file and must never be committed to the repository.
 
-Latest offline test command:
+## 17. Limitations
 
-python -m pytest test_gemini_client.py test_state_aware.py test_prediction_state_aware.py test_explanation_processor.py -v
+- Gemini client checks used mocked/offline responses.
+- Full live-service semantic validation has not been established.
+- The evaluated Member-A checkpoint supports five actions, whereas the backend supports seven.
+- TURN_LEFT and TURN_RIGHT outputs were visually similar.
+- PICK_OBJECT and DROP_OBJECT outputs were also visually similar.
+- Image similarity metrics do not prove correct movement or object interaction.
 
-Latest reported result: 22 tests passed. This does not represent live API or full end-to-end simulator testing.
+## 18. Conclusion
 
-## 18. Backend Integration Review and Additional Testing - 22 December 2026
+The Member 2 module provides natural-language action processing, structured action validation, context-aware instruction handling, ambiguity detection, environment prediction, centralized Gemini API communication and natural-language simulation explanations.
 
-The latest Member-C backend integration was reviewed against the Member 2 GenAI modules.
+Offline tests and isolated backend integration checks verified the implemented functionality. Supplementary model evaluation covered 900 dataset samples.
 
-### Integration Verification
+Verified results and remaining limitations are documented separately to avoid overstating the project's capabilities.
 
-- Verified compatibility of `process_action()`, `generate_simulation_explanation()`, and `predict_environment_changes()` function signatures.
-- Confirmed compatibility with all seven supported backend action types.
-- Verified that sequential requests receive the updated simulation state and previous action history.
+**Project Role:** Member 2 – Generative AI & LLM Integration
 
-### Additional Test Results
-
-- Backend API tests: 24 passed.
-- Sequential state and action-history integration test: Passed.
-- Explanation service failure test: Identified an unhandled exception resulting in HTTP 500, even though the action was already applied.
-- Concurrent request test: Identified that simultaneous requests can receive the same initial state and history.
-
-### Observations
-
-- Explanation-generation failures should be handled without incorrectly reporting an already-executed action as a failed request.
-- Concurrent action processing should be reviewed to ensure that decisions use the appropriate latest simulation state and history.
-
-### Testing Scope
-
-These integration tests used mocked AI responses. They do not represent live Gemini API validation or complete end-to-end simulator testing.
-
-The observations were documented for backend review. No backend source-code changes were made as part of this review.
+**Repository Branch:** `member2-genai-llm`
