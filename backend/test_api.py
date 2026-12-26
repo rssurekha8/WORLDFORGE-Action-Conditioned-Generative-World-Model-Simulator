@@ -67,7 +67,7 @@ answer = post_action("move forward 3", fake_ai("MOVE_FORWARD", {"distance": 3}))
 check("POST /action: success", answer["success"] is True)
 check("POST /action: state changed (y = -3)", answer["state"]["y"] == -3)
 check("POST /action: explanation is returned", answer["explanation"] == "fake explanation")
-check("POST /action: prediction is a dictionary", answer["prediction"] == {"text": "fake prediction"})
+check("POST /action: prediction is a dictionary with text", answer["prediction"]["text"] == "fake prediction")
 check("POST /action: latency is returned", "latency_ms" in answer)
 
 answer = post_action("pick the box", fake_ai("PICK_OBJECT", {"object_name": "box"}))

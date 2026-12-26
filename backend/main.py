@@ -1,13 +1,46 @@
+import sys
 import threading
 import time
+import uuid
+from pathlib import Path
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from genai_module.action_processor import process_action
 from genai_module.explanation_processor import generate_simulation_explanation
 from genai_module.prediction_processor import predict_environment_changes
 from state_manager import apply_action   # Member 1's simulation
 
-app = FastAPI()
+# ---- Surekha's image model and WebRTC (optional) ----
+# The backend also works when these packages or model files are missing.
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+try:
+    from src.predictor import predict_next_frame
+    from src.dataset import ACTION_TO_ID
+except Exception:
+    predict_next_frame = None
+    ACTION_TO_ID = {}
+
+try:
+    from aiortc import RTCPeerConnection, RTCSessionDescription
+    from src.webrtc_stream import WorldVideoTrack
+    WEBRTC_READY = True
+except Exception:
+    WEBRTC_READY = False
+
+app = FastAPI(title="World Forge Backend")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 START_STATE = {"x": 0, "y": 0, "direction": "NORTH", "holding": None}
 state = START_STATE.copy()
@@ -19,10 +52,26 @@ state_version = 0                # goes up every time the state changes
 ALLOWED_ACTIONS = ["MOVE_FORWARD", "MOVE_BACKWARD", "TURN_LEFT", "TURN_RIGHT",
                    "PICK_OBJECT", "DROP_OBJECT", "STOP"]
 
+# ---- Image frames, one per browser session ----
+INITIAL_FRAME = ROOT / "data" / "frames" / "episode_000_frame_00.png"
+PREDICTION_DIR = ROOT / "outputs" / "predictions"
+RESIDUAL_MODEL = ROOT / "outputs" / "worldforge_residual.pth"
+IMPROVED_MODEL = ROOT / "outputs" / "worldforge_improved.pth"
+if RESIDUAL_MODEL.exists():
+    MODEL_PATH = RESIDUAL_MODEL
+elif IMPROVED_MODEL.exists():
+    MODEL_PATH = IMPROVED_MODEL
+else:
+    MODEL_PATH = None
+sessions = {}
+sessions_lock = threading.Lock()
+pcs = set()   # active WebRTC connections
+
 
 class ActionRequest(BaseModel):
     instruction: str
     image_path: str | None = None   # sent by the screen (frontend)
+    session_id: str | None = None
 
 
 class StepRequest(BaseModel):
@@ -30,9 +79,59 @@ class StepRequest(BaseModel):
     parameters: dict = Field(default_factory=dict)   # safe default
 
 
+class ResetRequest(BaseModel):
+    session_id: str | None = None
+
+
+class ControlRequest(BaseModel):
+    session_id: str | None = None
+    action: str
+    amount: float = 1.0
+
+
+class OfferRequest(BaseModel):
+    sdp: str
+    type: str
+
+
+def get_current_frame(session_id):
+    with sessions_lock:
+        if session_id not in sessions:
+            sessions[session_id] = INITIAL_FRAME
+        return sessions[session_id]
+
+
+def predict_image(session_id, action, parameters, image_path=None):
+    """Next image from Surekha's model. Gives a dictionary.
+    If anything is missing, it gives {"image_error": "..."} and never crashes."""
+    if predict_next_frame is None:
+        return {"image_error": "Image model is not installed."}
+    if action not in ACTION_TO_ID:
+        return {"image_error": f"The image model does not support {action}."}
+    try:
+        amount = parameters.get("distance", parameters.get("amount", 0.0))
+        current = Path(image_path) if image_path else get_current_frame(session_id)
+        if not Path(current).is_file():
+            return {"image_error": f"Input image not found: {current}"}
+        PREDICTION_DIR.mkdir(parents=True, exist_ok=True)
+        output = PREDICTION_DIR / f"predicted_{uuid.uuid4().hex}.png"
+        result = predict_next_frame(
+            image_path=str(current), action_name=action, amount=float(amount),
+            output_path=str(output), model_path=MODEL_PATH)
+        with sessions_lock:
+            sessions[session_id] = output
+        if not isinstance(result, dict):
+            result = {"prediction_path": str(output)}
+        return result
+    except Exception as error:
+        return {"image_error": f"Image prediction failed: {error}"}
+
+
 @app.get("/")
 def home():
-    return {"message": "WorldForge backend is running"}
+    return {"message": "WorldForge backend is running",
+            "image_model": predict_next_frame is not None,
+            "webrtc": WEBRTC_READY}
 
 
 @app.post("/action")
@@ -46,6 +145,7 @@ def do_action(request: ActionRequest):
 def run_action(request: ActionRequest):
     global state, state_version
     started = time.perf_counter()
+    session_id = request.session_id or uuid.uuid4().hex
 
     if not request.instruction.strip():
         return {"success": False, "message": "Please enter an instruction."}
@@ -87,7 +187,7 @@ def run_action(request: ActionRequest):
     except Exception as error:
         explanation = f"Explanation failed: {error}"
 
-    # 4. AI predicts environment changes.
+    # 4. AI predicts environment changes (text).
     # If this fails, the action is NOT undone.
     try:
         prediction_text = predict_environment_changes(
@@ -95,10 +195,18 @@ def run_action(request: ActionRequest):
     except Exception as error:
         prediction_text = f"Prediction failed: {error}"
 
+    # 5. Image model predicts the next picture (Surekha's model).
+    # If this fails, the action is NOT undone.
+    prediction = predict_image(session_id, result["action"],
+                               result["parameters"], request.image_path)
+    prediction["text"] = prediction_text
+
     return {"success": True, "action": result["action"],
             "parameters": result["parameters"], "state": after,
             "explanation": explanation,
-            "prediction": {"text": prediction_text},
+            "prediction": prediction,
+            "session_id": session_id,
+            "image_url": f"/frame/{session_id}",
             "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
 
 
@@ -149,14 +257,71 @@ def get_history():
 
 
 @app.post("/reset")
-def reset():
+def reset(request: ResetRequest | None = None):
     global state, state_version
+    session_id = (request.session_id if request else None) or uuid.uuid4().hex
     with state_lock:
         state = START_STATE.copy()
         state_version += 1
         history.clear()
         observation = state.copy()
-    return {"success": True, "observation": observation, "state": observation}
+    with sessions_lock:
+        sessions[session_id] = INITIAL_FRAME
+    return {"success": True, "observation": observation, "state": observation,
+            "session_id": session_id, "image_url": f"/frame/{session_id}"}
+
+
+# ---- Image and video routes (from Surekha's backend) ----
+@app.post("/control")
+def control_world(request: ControlRequest):
+    """Image only: next picture from the image model. It does not use Gemini."""
+    session_id = request.session_id or uuid.uuid4().hex
+    action = request.action.upper().strip()
+    if request.amount < 0:
+        return {"success": False, "message": "Movement amount cannot be negative."}
+    prediction = predict_image(session_id, action, {"amount": request.amount})
+    if "image_error" in prediction:
+        return {"success": False, "message": prediction["image_error"]}
+    return {"success": True, "session_id": session_id, "action": action,
+            "amount": request.amount, "prediction": prediction,
+            "image_url": f"/frame/{session_id}"}
+
+
+@app.get("/frame/{session_id}")
+def get_frame(session_id: str):
+    frame_path = get_current_frame(session_id)
+    if not Path(frame_path).is_file():
+        return {"success": False, "message": f"Frame not found: {frame_path}"}
+    return FileResponse(path=str(frame_path), media_type="image/png")
+
+
+@app.post("/offer")
+async def create_offer(request: OfferRequest):
+    """WebRTC video stream (Surekha's work)."""
+    if not WEBRTC_READY:
+        return {"success": False,
+                "message": "WebRTC is not installed. Run: pip install aiortc av"}
+    pc = RTCPeerConnection()
+    pcs.add(pc)
+
+    @pc.on("connectionstatechange")
+    async def on_connectionstatechange():
+        if pc.connectionState in ["failed", "closed"]:
+            await pc.close()
+            pcs.discard(pc)
+
+    try:
+        offer = RTCSessionDescription(sdp=request.sdp, type=request.type)
+        await pc.setRemoteDescription(offer)
+        pc.addTrack(WorldVideoTrack())
+        answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        return {"sdp": pc.localDescription.sdp,
+                "type": pc.localDescription.type}
+    except Exception:
+        await pc.close()
+        pcs.discard(pc)
+        raise
 
 
 @app.websocket("/ws")
