@@ -69,3 +69,14 @@ gym_env.py has WorldForgeEnv with reset() and step(action, parameters).
 - Gemini can give a 503 error when it is busy. The robot still moves.
 - The prediction is text. Video frames, DiT, WebRTC and DataChannel are not done.
 - POST /action is slow because of Gemini. The 15 ms target is only measured for POST /step.
+## Run the whole project
+
+1. Install packages: pip install -r requirements.txt (backend folder and the project folder)
+   and: pip install torch torchvision pillow numpy
+2. Make the pictures (project folder): python src/generate_dataset.py
+3. Terminal 1 (backend folder): python -m uvicorn main:app --reload
+4. Terminal 2 (project folder): streamlit run app.py
+5. Open the screen, type an instruction, and see the state, explanation and picture.
+
+The image model supports MOVE_FORWARD, TURN_LEFT, TURN_RIGHT, PICK_OBJECT and DROP_OBJECT.
+MOVE_BACKWARD and STOP change the state but give no new picture.
