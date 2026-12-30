@@ -7,6 +7,7 @@ __pycache__/
 # Virtual environments
 .venv/
 venv/
+.venv-worldforge/
 
 # Environment variables and secrets
 .env
@@ -18,12 +19,13 @@ venv/
 # Backup files
 genai_module/action_processor_backup.py
 
-# Generated dataset images
+# Generated dataset and outputs
 data/frames/
-
-# Generated prediction images
-outputs/predictions/
-outputs/*.png
-# Generated outputs and model checkpoints
+data/generated/
 outputs/
+checkpoints/
+
+# Model checkpoints
 *.pth
+*.pt
+*.safetensors

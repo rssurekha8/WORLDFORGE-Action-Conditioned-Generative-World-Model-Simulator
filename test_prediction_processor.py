@@ -1,23 +1,49 @@
-from genai_module.prediction_processor import predict_environment_changes
+﻿from genai_module.prediction_processor import predict_environment_changes
 
+TEST_CASES = [
+    ("MOVE_FORWARD", {"distance": 2}),
+    ("MOVE_BACKWARD", {"distance": 2}),
+    ("TURN_LEFT", {}),
+    ("TURN_RIGHT", {}),
+    ("PICK_OBJECT", {"object_name": "red box"}),
+    ("DROP_OBJECT", {}),
+    ("STOP", {}),
+]
 
-print("TEST 1: MOVE_FORWARD")
+print("WORLD FORGE ENVIRONMENT PREDICTION TESTS")
 
-result = predict_environment_changes(
-    action="MOVE_FORWARD",
-    parameters={"distance": 2}
-)
+passed = 0
 
-print("\nWorldForge Environment Prediction:")
-print(result)
+for action, parameters in TEST_CASES:
+    print(f"\nTesting: {action}")
+    result = predict_environment_changes(action, parameters)
 
+    failed = (
+        not result
+        or result.startswith("Prediction generation failed:")
+        or result.startswith("Gemini service is temporarily busy")
+        or result == "Unable to generate environment prediction."
+    )
 
-print("\nTEST 2: Invalid Action")
+    if not failed:
+        print("PASSED")
+        print(result)
+        passed += 1
+    else:
+        print("FAILED")
+        print(result)
 
-invalid_result = predict_environment_changes(
-    action="FLY",
-    parameters={}
-)
+print("\nTesting invalid action")
+result = predict_environment_changes("FLY", {})
+assert result == "Invalid or unsupported simulation action."
+print("PASSED")
 
-print("\nInvalid Action Result:")
-print(invalid_result)
+print("\nTesting invalid parameters")
+result = predict_environment_changes("MOVE_FORWARD", [])
+assert result == "Invalid action parameters."
+print("PASSED")
+
+print(f"\nVALID PREDICTIONS: {passed}/7")
+print("VALIDATION TESTS: 2/2")
+
+assert passed == 7, "One or more environment prediction tests failed."

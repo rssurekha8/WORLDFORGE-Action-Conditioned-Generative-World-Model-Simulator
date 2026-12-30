@@ -1,4 +1,4 @@
-# WorldForge – Member 2: Generative AI & LLM Integration
+# WorldForge â€“ Member 2: Generative AI & LLM Integration
 
 ## 1. Overview
 
@@ -12,7 +12,7 @@ It also supports context-aware instructions, clarification of incomplete command
 
 - Python
 - Google Gemini API
-- Gemini 2.5 Flash
+- Gemini 3.5 Flash Lite (gemini-3.5-flash-lite)
 - Google Gen AI SDK
 - python-dotenv
 - JSON
@@ -68,6 +68,7 @@ Supported actions:
 - TURN_LEFT
 - TURN_RIGHT
 - PICK_OBJECT
+- DROP_OBJECT
 - STOP
 
 ### 4.3 Prompt Templates
@@ -235,36 +236,116 @@ The explanation processor uses the supplied environment result rather than indep
 
 ## 13. Testing Results
 
-The following standalone module tests were executed successfully:
+### Member 2 Offline Unit Tests
 
-1. Basic action processing – 4 test cases.
-2. Ambiguity handling – 4 test cases.
-3. Context-aware action processing – 3 test cases.
-4. Environment prediction – 2 test cases.
-5. Simulation explanation – 1 test case.
+| Test suite | Passed |
+|---|---:|
+| test_action_validation.py | 10 |
+| test_prediction_state_aware.py | 6 |
+| test_prediction_validation.py | 44 |
+| **Total** | **60** |
 
-**Total: 14 reported module test cases passed.**
+These are offline validation tests, not live Gemini API calls.
 
-The Gemini API connection test was also performed separately.
+### Gemini Client Checks
 
-These are standalone module tests. Full integration with the WorldForge simulation engine and backend is still pending.
+Seven mocked/offline checks passed:
+- Successful response handling.
+- Retry after a retryable 503 error.
+- Maximum three attempts.
+- Non-retryable 400 error handling.
+- Empty response rejection.
+- Timeout handling.
+- Missing API key handling.
 
-## 14. Future Integration
+### Backend Integration
 
-The Member 2 module is intended to connect with the backend and simulation engine.
+All seven supported actions were verified through the backend API and simulation state manager using mocked Gemini responses.
 
-Expected workflow:
+Sequential state updates and action-history recording were verified. Prediction and actual state changes were checked separately.
 
-1. User provides a natural-language instruction.
-2. LLM processes the instruction.
-3. LLM returns a structured simulation command.
-4. Backend forwards the command to the simulation engine.
-5. Simulation engine updates the environment.
-6. Environment results are passed to the explanation processor.
-7. Gemini generates a natural-language explanation.
+### Backend Regression Tests
 
-The final command schema and backend interface must be coordinated with the other team members.
+| Test suite | Passed |
+|---|---:|
+| test_robustness.py | 12 |
+| test_websocket.py | 7 |
+| test_api.py | 24 |
+| test_backend.py | 23 |
+| **Total** | **66** |
 
-## 15. Conclusion
+These are reviewed backend test results, not tests authored exclusively by Member 2.
 
-The Member 2 Generative AI and LLM Integration module provides natural-language action processing, structured JSON command generation, context-aware instruction handling, ambiguity detection, environment change prediction, reusable prompt templates, input validation, API error handling, and AI-generated simulation explanations for the WorldForge project.
+## 14. Future Integration and Verification
+
+The Member 2 modules have been integrated with the backend action flow.
+
+Verified integration areas:
+- Natural-language action processing.
+- Seven supported backend actions.
+- Sequential state updates.
+- Action-history handling.
+- Prediction and explanation interfaces.
+
+Live Gemini behaviour and complete semantic correctness of generated simulator frames still require separate validation.
+
+## 15. Supplementary World Model Evaluation
+
+The Member-A checkpoint was separately evaluated using 900 dataset samples.
+
+| Metric | Result |
+|---|---:|
+| Total samples | 900 |
+| Valid samples | 900 |
+| Failed samples | 0 |
+| Average PSNR | 29.5694 dB |
+| Average SSIM | 0.9641 |
+
+| Action | Samples | PSNR (dB) | SSIM |
+|---|---:|---:|---:|
+| MOVE_FORWARD | 300 | 27.9966 | 0.9514 |
+| TURN_LEFT | 200 | 29.3329 | 0.9659 |
+| TURN_RIGHT | 200 | 29.4305 | 0.9662 |
+| PICK_OBJECT | 100 | 31.1014 | 0.9764 |
+| DROP_OBJECT | 100 | 33.5063 | 0.9824 |
+
+The checkpoint supports five action IDs: MOVE_FORWARD, TURN_LEFT, TURN_RIGHT, PICK_OBJECT and DROP_OBJECT. MOVE_BACKWARD and STOP are not represented in this checkpoint.
+
+Five action-conditioned outputs were generated from the same input frame. The outputs were not identical, but TURN_LEFT and TURN_RIGHT were visually similar, as were PICK_OBJECT and DROP_OBJECT.
+
+PSNR and SSIM measure image similarity; they do not independently establish semantic correctness of every action.
+
+## 16. Centralized Gemini Client Configuration
+
+Gemini API calls are managed through `genai_module/gemini_client.py`.
+
+- Default model: `gemini-3.5-flash-lite`
+- Optional model override: `GEMINI_MODEL`
+- API key variable: `GEMINI_API_KEY`
+- Request timeout: 30 seconds
+- Maximum attempts: 3
+- Retryable API error codes: 429, 500, 502, 503 and 504
+- Retry delay: 2 seconds multiplied by the retry attempt number
+
+The API key must remain in the local `.env` file and must never be committed to the repository.
+
+## 17. Limitations
+
+- Gemini client checks used mocked/offline responses.
+- Full live-service semantic validation has not been established.
+- The evaluated Member-A checkpoint supports five actions, whereas the backend supports seven.
+- TURN_LEFT and TURN_RIGHT outputs were visually similar.
+- PICK_OBJECT and DROP_OBJECT outputs were also visually similar.
+- Image similarity metrics do not prove correct movement or object interaction.
+
+## 18. Conclusion
+
+The Member 2 module provides natural-language action processing, structured action validation, context-aware instruction handling, ambiguity detection, environment prediction, centralized Gemini API communication and natural-language simulation explanations.
+
+Offline tests and isolated backend integration checks verified the implemented functionality. Supplementary model evaluation covered 900 dataset samples.
+
+Verified results and remaining limitations are documented separately to avoid overstating the project's capabilities.
+
+**Project Role:** Member 2 – Generative AI & LLM Integration
+
+**Repository Branch:** `member2-genai-llm`

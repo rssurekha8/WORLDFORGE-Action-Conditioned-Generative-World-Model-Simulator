@@ -1,3 +1,4 @@
+﻿
 import json
 import math
 
@@ -35,12 +36,20 @@ def validate_action_result(result):
         return invalid_response("Invalid response format.")
 
     if result.get("valid") is not True:
-        return invalid_response(
-            result.get("explanation", "Instruction is not valid.")
-        )
+        explanation = result.get("explanation")
+
+        if not isinstance(explanation, str) or not explanation.strip():
+            return invalid_response(
+                "Please clarify your instruction."
+            )
+
+        return invalid_response(explanation)
 
     action = result.get("action")
     parameters = result.get("parameters")
+
+    if not isinstance(action, str):
+        return invalid_response("Invalid action format.")
 
     if action not in ALLOWED_ACTIONS:
         return invalid_response("Unsupported simulation action.")
@@ -57,22 +66,33 @@ def validate_action_result(result):
             or not math.isfinite(distance)
             or distance <= 0
         ):
-            return invalid_response("Distance must be a positive number.")
+            return invalid_response(
+                "Please specify a valid positive distance."
+            )
 
     if action == "PICK_OBJECT":
         object_name = parameters.get("object_name")
 
         if not isinstance(object_name, str) or not object_name.strip():
-            return invalid_response("Object name is required.")
+            return invalid_response(
+                "Please specify which object to pick up."
+            )
 
     if action == "DROP_OBJECT" and parameters:
-        return invalid_response("DROP_OBJECT does not require parameters.")
+        return invalid_response(
+            "DROP_OBJECT does not require additional parameters."
+        )
+
+    explanation = result.get("explanation", "Action processed.")
+
+    if not isinstance(explanation, str):
+        explanation = "Action processed."
 
     return {
         "valid": True,
         "action": action,
         "parameters": parameters,
-        "explanation": str(result.get("explanation", "Action processed."))
+        "explanation": explanation
     }
 
 
@@ -93,22 +113,31 @@ def process_action(
         return invalid_response("Invalid action history.")
 
     if current_state is not None and not isinstance(current_state, dict):
-        return invalid_response("Invalid current world state.")
+        return invalid_response("Invalid current simulation state.")
 
-    if action_history or current_state is not None:
-        prompt = build_contextual_action_prompt(
-            user_instruction,
-            action_history,
-            current_state
-        )
-    else:
-        prompt = build_action_prompt(user_instruction)
+    try:
+        if action_history or current_state is not None:
+            prompt = build_contextual_action_prompt(
+                user_instruction,
+                action_history,
+                current_state
+            )
+        else:
+            prompt = build_action_prompt(user_instruction)
+
+    except (TypeError, ValueError):
+        return invalid_response("Invalid simulation context data.")
 
     try:
         response_text = generate_response(
             prompt,
             response_mime_type="application/json"
         )
+
+        if not response_text:
+            return invalid_response(
+                "Gemini returned an empty response."
+            )
 
         result = json.loads(response_text)
         return validate_action_result(result)

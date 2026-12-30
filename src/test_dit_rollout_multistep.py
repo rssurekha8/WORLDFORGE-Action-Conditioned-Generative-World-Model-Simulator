@@ -131,7 +131,7 @@ def main():
             prediction, f"pred_{step:02d}.png"
         )
         if step in [1, 5, 10, 15, 20, 25, 30]:
-    print(
+           print(
         f"Saved diagnostic frame: pred_{step:02d}.png"
     )
         previews.append((f"{step}: {action}", image))

@@ -1,3 +1,4 @@
+
 from genai_module.gemini_client import generate_response
 from genai_module.prompts import SIMULATION_EXPLANATION_PROMPT
 
@@ -29,6 +30,12 @@ Only describe changes supported by the environment result.
 """
 
     try:
-        return generate_response(prompt)
+        response_text = generate_response(prompt)
+
+        if not response_text:
+            return "Unable to generate simulation explanation."
+
+        return response_text.strip()
+
     except Exception as error:
         return f"Explanation generation failed: {error}"
